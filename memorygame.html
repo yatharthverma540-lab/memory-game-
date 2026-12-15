@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Game</title>
+<style>
+  :root {
+    --bg: #0b1724;
+    --panel: #26394d;
+    --card-back: #2f8f83;
+    --card-front: #f5efe0;
+    --accent: #f2b134;
+    --text: #f5efe0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 20px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  h1 { margin: 0; font-size: 2rem; letter-spacing: 0.02em; }
+  .stats {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .stat {
+    background: var(--panel);
+    padding: 8px 18px;
+    border-radius: 8px;
+    font-size: 1rem;
+  }
+  .stat b { color: var(--accent); }
+  button {
+    font: inherit;
+    background: var(--accent);
+    color: #06090c;
+    border: 0;
+    padding: 8px 20px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  button:focus-visible, .card:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    width: min(92vw, 440px);
+  }
+  .card {
+    aspect-ratio: 1;
+    perspective: 600px;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.4s;
+  }
+  .card.flipped .inner, .card.matched .inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    font-size: clamp(1.6rem, 8vw, 2.6rem);
+  }
+  .back {
+    background: var(--card-back);
+    background-image: repeating-linear-gradient(45deg, transparent 0 8px, rgba(255,255,255,.1) 8px 10px);
+  }
+  .front {
+    background: var(--card-front);
+    transform: rotateY(180deg);
+  }
+  .card.matched .front { background: #bfe3c0; }
+  .message { min-height: 1.5em; color: var(--accent); font-size: 1.1rem; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { .inner { transition: none; } }
+</style>
+</head>
+<body>
+  <h1>Memory Game</h1>
+  <div class="stats">
+    <div class="stat">Moves: <b id="moves">0</b></div>
+    <div class="stat">Time: <b id="time">0</b>s</div>
+    <div class="stat">Pairs: <b id="pairs">0</b>/8</div>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="message" id="message">Flip two cards to find a matching pair.</div>
+  <button id="restart">New game</button>
+
+<script>
+  const symbols = ["👌", "😍", "😂", "👍", "🤦‍♀️", "😎", "😒", "😘"];
+  const board = document.getElementById("board");
+  const movesEl = document.getElementById("moves");
+  const timeEl = document.getElementById("time");
+  const pairsEl = document.getElementById("pairs");
+  const messageEl = document.getElementById("message");
+
+  let first = null, second = null, lock = false;
+  let moves = 0, pairs = 0, seconds = 0, timer = null;
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function startGame() {
+    clearInterval(timer);
+    timer = null;
+    first = second = null;
+    lock = false;
+    moves = pairs = seconds = 0;
+    movesEl.textContent = 0;
+    pairsEl.textContent = 0;
+    timeEl.textContent = 0;
+    messageEl.textContent = "Flip two cards to find a matching pair.";
+    board.innerHTML = "";
+
+    shuffle([...symbols, ...symbols]).forEach(sym => {
+      const card = document.createElement("button");
+      card.className = "card";
+      card.dataset.symbol = sym;
+      card.setAttribute("aria-label", "Hidden card");
+      card.innerHTML = `<div class="inner">
+        <div class="face back"></div>
+        <div class="face front">${sym}</div>
+      </div>`;
+      card.addEventListener("click", () => flip(card));
+      board.appendChild(card);
+    });
+  }
+
+  function flip(card) {
+    if (lock || card === first || card.classList.contains("matched")) return;
+
+    if (!timer) {
+      timer = setInterval(() => { seconds++; timeEl.textContent = seconds; }, 1000);
+    }
+
+    card.classList.add("flipped");
+    card.setAttribute("aria-label", "Card " + card.dataset.symbol);
+
+    if (!first) { first = card; return; }
+
+    second = card;
+    moves++;
+    movesEl.textContent = moves;
+    lock = true;
+
+    if (first.dataset.symbol === second.dataset.symbol) {
+      first.classList.add("matched");
+      second.classList.add("matched");
+      pairs++;
+      pairsEl.textContent = pairs;
+      resetTurn();
+      if (pairs === symbols.length) {
+        clearInterval(timer);
+        messageEl.textContent = `You won in ${moves} moves and ${seconds} seconds!`;
+      }
+    } else {
+      setTimeout(() => {
+        first.classList.remove("flipped");
+        second.classList.remove("flipped");
+        first.setAttribute("aria-label", "Hidden card");
+        second.setAttribute("aria-label", "Hidden card");
+        resetTurn();
+      }, 800);
+    }
+  }
+
+  function resetTurn() {
+    first = second = null;
+    lock = false;
+  }
+
+  document.getElementById("restart").addEventListener("click", startGame);
+  startGame();
+</script>
+</body>
+</html>
